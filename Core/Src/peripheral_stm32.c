@@ -65,8 +65,7 @@ enum { I2C_TRANSFER_TIMEOUT_MS = 20 };
 
 static bool i2c_available(I2C_HandleTypeDef *handle)
 {
-    return handle != NULL && HAL_I2C_GetState(handle) == HAL_I2C_STATE_READY &&
-           !__HAL_I2C_GET_FLAG(handle, I2C_FLAG_BUSY);
+    return handle != NULL && HAL_I2C_GetState(handle) == HAL_I2C_STATE_READY;
 }
 
 static bool i2c_write(void *context, uint8_t address, const uint8_t *data, uint16_t size)

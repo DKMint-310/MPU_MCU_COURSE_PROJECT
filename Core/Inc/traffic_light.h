@@ -25,5 +25,6 @@ bool traffic_light_init(traffic_write_pin_fn write_pin, void *context,
                         const traffic_codes_t codes[2]);
 bool traffic_apply_pair(light_t road1, light_t road2);
 void traffic_all_red(void);
+void traffic_preview_both(light_t color, bool on);
 
 #endif

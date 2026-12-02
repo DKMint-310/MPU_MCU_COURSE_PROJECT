@@ -55,14 +55,20 @@ static bool pcf_write_nibble(uint8_t upper_nibble, uint8_t rs)
     return transport.write(transport.context, lcd_address, pulse, sizeof pulse);
 }
 
-static bool pcf_write_byte(uint8_t value, uint8_t rs)
+static void pcf_pack_byte(uint8_t *dst, uint8_t value, uint8_t rs)
 {
     uint8_t hi = (uint8_t)((value & 0xF0U) | PCF_BL | rs);
     uint8_t lo = (uint8_t)(((value << 4) & 0xF0U) | PCF_BL | rs);
-    uint8_t frame[4] = {
-        (uint8_t)(hi | PCF_EN), hi,
-        (uint8_t)(lo | PCF_EN), lo
-    };
+    dst[0] = (uint8_t)(hi | PCF_EN);
+    dst[1] = hi;
+    dst[2] = (uint8_t)(lo | PCF_EN);
+    dst[3] = lo;
+}
+
+static bool pcf_write_byte(uint8_t value, uint8_t rs)
+{
+    uint8_t frame[4];
+    pcf_pack_byte(frame, value, rs);
     return transport.write(transport.context, lcd_address, frame, sizeof frame);
 }
 
@@ -141,15 +147,14 @@ bool lcd_write_line(uint8_t row, const char *text)
             return false;
         }
     } else {
-        if (!pcf_write_byte(cursor_cmd, 0U)) {
+        uint8_t frame[4U * (1U + LCD_COLUMNS)];
+        pcf_pack_byte(&frame[0], cursor_cmd, 0U);
+        for (uint8_t col = 0; col < LCD_COLUMNS; ++col) {
+            pcf_pack_byte(&frame[4U * (1U + col)], (uint8_t)padded[col], PCF_RS);
+        }
+        if (!transport.write(transport.context, lcd_address, frame, sizeof frame)) {
             reset_display(500);
             return false;
-        }
-        for (uint8_t col = 0; col < LCD_COLUMNS; ++col) {
-            if (!pcf_write_byte((uint8_t)padded[col], PCF_RS)) {
-                reset_display(500);
-                return false;
-            }
         }
     }
 

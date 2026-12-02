@@ -50,8 +50,8 @@
  */
 #define BUTTON_ACTIVE_HIGH  false
 #define LIGHT_CODE_RED      3U
-#define LIGHT_CODE_GREEN    2U
-#define LIGHT_CODE_AMBER    1U
+#define LIGHT_CODE_GREEN    1U
+#define LIGHT_CODE_AMBER    2U
 #define LCD_FALLBACK_ADDR   LCD_OHSTEM_ADDRESS
 /* USER CODE END PD */
 
@@ -128,6 +128,7 @@ static display_view_t app_read_display_view(void)
     }
 
     view.remaining_s = (uint16_t)((snap.phase_remaining_ms + 999U) / 1000U);
+    view.amber_s = snap.committed.amber_s;
 
     switch (snap.selected) {
     case PARAM_GREEN:
@@ -172,10 +173,10 @@ static void system_setup_and_schedule(void)
         BUTTON_ACTIVE_HIGH, BUTTON_ACTIVE_HIGH, BUTTON_ACTIVE_HIGH, BUTTON_ACTIVE_HIGH
     };
     static const peripheral_pin_t light_pins[4] = {
-        {TL1_A_GPIO_Port, TL1_A_Pin},
-        {TL1_B_GPIO_Port, TL1_B_Pin},
-        {TL2_A_GPIO_Port, TL2_A_Pin},
-        {TL2_B_GPIO_Port, TL2_B_Pin}
+        {TL1_A_GPIO_Port, TL1_B_Pin},
+        {TL1_B_GPIO_Port, TL1_A_Pin},
+        {TL2_A_GPIO_Port, TL2_B_Pin},
+        {TL2_B_GPIO_Port, TL2_A_Pin}
     };
     static const traffic_codes_t light_codes[2] = {
         {.red = LIGHT_CODE_RED, .amber = LIGHT_CODE_AMBER, .green = LIGHT_CODE_GREEN},

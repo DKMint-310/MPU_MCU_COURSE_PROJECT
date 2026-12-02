@@ -1,17 +1,46 @@
 #include "fsm_tuning.h"
 #include "app_internal.h"
+#include "traffic_light.h"
+
+enum { TUNING_BLINK_MS = 500U };
+
+static bool blink_on;
+
+static light_t selected_driver_light(void)
+{
+    switch (app_state.selected) {
+    case PARAM_GREEN: return LIGHT_GREEN;
+    case PARAM_AMBER: return LIGHT_AMBER;
+    case PARAM_RED:
+    default:          return LIGHT_RED;
+    }
+}
+
+static void restart_blink(void)
+{
+    blink_on = true;
+    traffic_preview_both(selected_driver_light(), true);
+    (void)app_timer_start(TUNING_BLINK_MS);
+}
 
 void fsm_tuning_enter(void)
 {
     app_timer_cancel();
-    app_set_phase(PHASE_ALL_RED);
+    app_state.phase = PHASE_ALL_RED;
     app_state.draft = app_timing;
     app_state.selected = PARAM_RED;
     app_state.tuning_status = TUNING_EDITING;
+    restart_blink();
 }
 
 void fsm_tuning_run(app_event_t b2_event, app_event_t b3_event, app_event_t b4_event)
 {
+    if (app_timer_expired()) {
+        blink_on = !blink_on;
+        traffic_preview_both(selected_driver_light(), blink_on);
+        (void)app_timer_start(TUNING_BLINK_MS);
+    }
+
     /* B2 long press (1 s): validate R = G + Y & limits, then commit or mark invalid */
     if (b2_event == APP_EVENT_LONG) {
         if (timing_validate(&app_state.draft)) {
@@ -32,6 +61,7 @@ void fsm_tuning_run(app_event_t b2_event, app_event_t b3_event, app_event_t b4_e
         default:          app_state.selected = PARAM_RED;   break;
         }
         app_state.tuning_status = TUNING_EDITING;
+        restart_blink();
         return;
     }
 

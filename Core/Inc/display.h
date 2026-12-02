@@ -29,6 +29,7 @@ typedef struct {
     display_mode_t mode;
     display_phase_t phase;
     uint16_t remaining_s;
+    uint16_t amber_s;
     char tuning_field; /* R, G or Y. */
     uint16_t tuning_value_s;
     display_status_t tuning_status;

@@ -74,6 +74,20 @@ void traffic_all_red(void)
     }
 }
 
+void traffic_preview_both(light_t color, bool on)
+{
+    if (write_pin == NULL || !valid_light(color)) {
+        return;
+    }
+
+    for (uint8_t road = 0; road < 2U; ++road) {
+        uint8_t code = on
+            ? encode(road, color)
+            : (uint8_t)(6U - encoding[road].red - encoding[road].amber - encoding[road].green);
+        set_road(road, code);
+    }
+}
+
 bool traffic_apply_pair(light_t road1, light_t road2)
 {
     if (write_pin == NULL) {

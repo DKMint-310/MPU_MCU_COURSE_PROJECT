@@ -163,8 +163,8 @@ static void sim_write_light_pin(void *ctx, uint8_t road, uint8_t pin, bool high)
     } else {
         gpio_road_bits[road] &= (uint8_t)~mask;
     }
-    /* Physical safety check: NEVER both roads green (code 2U) simultaneously! */
-    assert(!(gpio_road_bits[0] == 2U && gpio_road_bits[1] == 2U));
+    /* Physical safety check: NEVER both roads green in AUTO or MANUAL! */
+    assert(app_state.mode == APP_TUNING || !(gpio_road_bits[0] == 2U && gpio_road_bits[1] == 2U));
 }
 
 static uint8_t dht20_crc8(const uint8_t data[6])
@@ -293,6 +293,7 @@ static display_view_t bridge_view(void)
     default:       v.phase = DISPLAY_ALL_RED;     break;
     }
     v.remaining_s = (uint16_t)((s.phase_remaining_ms + 999U) / 1000U);
+    v.amber_s = s.committed.amber_s;
     v.tuning_field = (s.selected == PARAM_GREEN) ? 'G'
                    : (s.selected == PARAM_AMBER) ? 'Y' : 'R';
     v.tuning_value_s = (s.selected == PARAM_GREEN) ? s.draft.green_s
@@ -374,8 +375,8 @@ static void test_full_system_end_to_end(void)
     assert(gpio_road_bits[0] == 1U && gpio_road_bits[1] == 3U); /* Road1 AMBER, Road2 RED */
 
     /* Verify PCF8574 LCD initialized & rendered both AUTO line and DHT20 environment! */
-    assert(strncmp(pcf_lcd_screen[0], "AUTO ", 5) == 0);
-    assert(strncmp(pcf_lcd_screen[1], "T25.0C H50%", 11) == 0);
+    assert(strncmp(pcf_lcd_screen[0], "AUTO 1 ", 7) == 0);
+    assert(strncmp(pcf_lcd_screen[1], "T:25.0C  H:50%", 14) == 0);
 
     /* 2. Press B1 while light is AMBER -> must safely enter MANUAL at ALL_RED */
     press_short(0U);
@@ -405,9 +406,14 @@ static void test_full_system_end_to_end(void)
     assert(app_get_snapshot().tuning_status == TUNING_INVALID);
     assert(app_timing.red_s == 7U); /* Committed config untouched! */
 
-    /* Short-press B2 to select GREEN, increase G from 5 -> 6 via B3, hold B2 1s -> SAVED! */
+    /* Short-press B2 to select GREEN, verify BOTH roads blink GREEN every 500 ms */
     press_short(1U);
     assert(app_get_snapshot().selected == PARAM_GREEN);
+    assert(gpio_road_bits[0] == 2U && gpio_road_bits[1] == 2U);
+    step_system_ms(500U);
+    assert(gpio_road_bits[0] == 0U && gpio_road_bits[1] == 0U);
+    step_system_ms(500U);
+    assert(gpio_road_bits[0] == 2U && gpio_road_bits[1] == 2U);
     press_short(2U);
     assert(app_get_snapshot().draft.green_s == 6U);
     press_long_1s(1U);

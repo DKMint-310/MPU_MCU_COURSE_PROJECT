@@ -25,36 +25,56 @@ bool display_init(display_read_view_fn read_view)
     return true;
 }
 
-static const char *phase_text(display_phase_t phase)
+static void road_pair_text(display_phase_t phase, const char **r1, const char **r2)
 {
     switch (phase) {
-    case DISPLAY_ROAD1_GREEN: return "R1 G";
-    case DISPLAY_ROAD1_AMBER: return "R1 Y";
-    case DISPLAY_ROAD2_GREEN: return "R2 G";
-    case DISPLAY_ROAD2_AMBER: return "R2 Y";
-    default: return "ALL RED";
+    case DISPLAY_ROAD1_GREEN: *r1 = "GRN"; *r2 = "RED"; break;
+    case DISPLAY_ROAD1_AMBER: *r1 = "YEL"; *r2 = "RED"; break;
+    case DISPLAY_ROAD2_GREEN: *r1 = "RED"; *r2 = "GRN"; break;
+    case DISPLAY_ROAD2_AMBER: *r1 = "RED"; *r2 = "YEL"; break;
+    default:                  *r1 = "RED"; *r2 = "RED"; break;
     }
 }
 
 static void format_mode(char *line, const display_view_t *view)
 {
     if (view->mode == DISPLAY_TUNING) {
-        (void)snprintf(line, LINE_BUFFER_SIZE, "SET %c %us",
-                       view->tuning_field, (unsigned)view->tuning_value_s);
-    } else if (view->mode == DISPLAY_MANUAL) {
-        (void)snprintf(line, LINE_BUFFER_SIZE, "MAN %s", phase_text(view->phase));
-    } else {
-        unsigned remaining = view->remaining_s > 99U ? 99U : view->remaining_s;
-        (void)snprintf(line, LINE_BUFFER_SIZE, "AUTO %s %us",
-                       phase_text(view->phase), remaining);
+        const char *param = (view->tuning_field == 'G') ? "GREEN"
+                          : (view->tuning_field == 'Y') ? "AMBER"
+                          : "RED  ";
+        (void)snprintf(line, LINE_BUFFER_SIZE, "TUNING %s %02us",
+                       param, (unsigned)view->tuning_value_s);
+        return;
     }
+
+    if (view->mode == DISPLAY_MANUAL) {
+        const char *r1;
+        const char *r2;
+        road_pair_text(view->phase, &r1, &r2);
+        (void)snprintf(line, LINE_BUFFER_SIZE, "MAN  1:%s 2:%s", r1, r2);
+        return;
+    }
+
+    char c1 = 'R', c2 = 'R';
+    unsigned t1 = view->remaining_s;
+    unsigned t2 = view->remaining_s;
+    switch (view->phase) {
+    case DISPLAY_ROAD1_GREEN: c1 = 'G'; t2 += view->amber_s; break;
+    case DISPLAY_ROAD1_AMBER: c1 = 'Y'; break;
+    case DISPLAY_ROAD2_GREEN: c2 = 'G'; t1 += view->amber_s; break;
+    case DISPLAY_ROAD2_AMBER: c2 = 'Y'; break;
+    default: break;
+    }
+    if (t1 > 99U) t1 = 99U;
+    if (t2 > 99U) t2 = 99U;
+    (void)snprintf(line, LINE_BUFFER_SIZE, "AUTO 1 %c%02u 2 %c%02u", c1, t1, c2, t2);
 }
 
 static void format_environment(char *line)
 {
     env_sample_t env = dht20_get_latest();
     if (!env.valid) {
-        (void)snprintf(line, LINE_BUFFER_SIZE, "T-- C  H--%%");
+        (void)snprintf(line, LINE_BUFFER_SIZE, "T:--.-C   H:--%%");
         return;
     }
 
@@ -62,7 +82,7 @@ static void format_environment(char *line)
     int tenths = (int)(scaled + (scaled < 0.0f ? -0.5f : 0.5f));
     unsigned absolute = (unsigned)(tenths < 0 ? -tenths : tenths);
     unsigned humidity = (unsigned)(env.humidity_pct + 0.5f);
-    (void)snprintf(line, LINE_BUFFER_SIZE, "T%s%u.%uC H%u%%%s",
+    (void)snprintf(line, LINE_BUFFER_SIZE, "T:%s%u.%uC  H:%u%%%s",
                    tenths < 0 ? "-" : "", absolute / 10U, absolute % 10U,
                    humidity, env.stale ? "*" : "");
 }
