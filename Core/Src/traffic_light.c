@@ -14,6 +14,23 @@ static bool valid_codes(traffic_codes_t codes)
            codes.amber != codes.green;
 }
 
+static void set_pin(uint8_t road, uint8_t mask, uint8_t code)
+{
+    write_pin(write_context, road, mask == 2U ? 0U : 1U, (code & mask) != 0);
+    current_code[road] = (current_code[road] & (uint8_t)~mask) | (code & mask);
+}
+
+static void force_road_red(uint8_t road)
+{
+    uint8_t red = encoding[road].red;
+    uint8_t off = (uint8_t)(6U - red - encoding[road].amber - encoding[road].green);
+    /* Order the two pin writes so hardware starting at OFF (00) never passes through GREEN. */
+    uint8_t first = ((off ^ 1U) == encoding[road].green) ? 2U : 1U;
+
+    set_pin(road, first, red);
+    set_pin(road, first ^ 3U, red);
+}
+
 bool traffic_light_init(traffic_write_pin_fn output, void *context,
                         const traffic_codes_t codes[2])
 {
@@ -24,10 +41,10 @@ bool traffic_light_init(traffic_write_pin_fn output, void *context,
 
     encoding[0] = codes[0];
     encoding[1] = codes[1];
-    current_code[0] = codes[0].red;
-    current_code[1] = codes[1].red;
     write_pin = output;
     write_context = context;
+    force_road_red(0U);
+    force_road_red(1U);
     return true;
 }
 
@@ -37,12 +54,6 @@ static uint8_t encode(uint8_t road, light_t light)
         return encoding[road].green;
     }
     return light == LIGHT_AMBER ? encoding[road].amber : encoding[road].red;
-}
-
-static void set_pin(uint8_t road, uint8_t mask, uint8_t code)
-{
-    write_pin(write_context, road, mask == 2U ? 0U : 1U, (code & mask) != 0);
-    current_code[road] = (current_code[road] & (uint8_t)~mask) | (code & mask);
 }
 
 static void set_road(uint8_t road, uint8_t code)

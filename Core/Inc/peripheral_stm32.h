@@ -12,7 +12,7 @@ typedef struct {
     uint16_t pin;
 } peripheral_pin_t;
 
-/* GPIO direction, pull and initial red levels are configured by CubeMX. */
+/* GPIO direction, pull and initial red levels are configured by CubeMX and reinforced at bind time. */
 bool peripheral_stm32_bind_buttons(const peripheral_pin_t pins[BUTTON_COUNT],
                                    const bool active_high[BUTTON_COUNT]);
 /* Pin order is road 1 A/B followed by road 2 A/B. */

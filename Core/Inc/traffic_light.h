@@ -19,7 +19,7 @@ typedef struct {
 typedef void (*traffic_write_pin_fn)(void *context, uint8_t road, uint8_t pin,
                                      bool high);
 
-/* Codes are (A << 1) | B. The two roads must already be initialized to red.
+/* Codes are (A << 1) | B. Actively drives both roads to red during init.
  * The callback receives zero-based road and pin (0 = A, 1 = B). */
 bool traffic_light_init(traffic_write_pin_fn write_pin, void *context,
                         const traffic_codes_t codes[2]);

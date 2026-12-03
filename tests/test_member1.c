@@ -132,7 +132,7 @@ static void test_scheduler_and_timers(void)
     timer_tick();
     assert(timer_take_expired(2U) && !timer_take_expired(2U));
 
-    puts("PASS [1/2]: Scheduler O(1) queue & Software Timers verified");
+    puts("PASS [1/3]: Scheduler O(1) queue & Software Timers verified");
 }
 
 /* ========================================================================== */
@@ -142,6 +142,9 @@ static void test_scheduler_and_timers(void)
 static uint32_t sim_now_ms;
 static bool raw_btn_pin[BUTTON_COUNT]; /* Active-LOW electrical levels */
 static uint8_t gpio_road_bits[2];
+static uint32_t light_pin_write_count;
+static uint8_t checked_green_code = 2U;
+static bool forbid_single_green;
 static char pcf_lcd_screen[LCD_ROWS][LCD_COLUMNS + 1U];
 static uint8_t pcf_cursor_row, pcf_cursor_col;
 static bool pcf_nibble_phase;
@@ -158,13 +161,16 @@ static void sim_write_light_pin(void *ctx, uint8_t road, uint8_t pin, bool high)
 {
     uint8_t mask = (pin == 0U) ? 2U : 1U;
     (void)ctx;
+    ++light_pin_write_count;
     if (high) {
         gpio_road_bits[road] |= mask;
     } else {
         gpio_road_bits[road] &= (uint8_t)~mask;
     }
-    /* Physical safety check: NEVER both roads green in AUTO or MANUAL! */
-    assert(app_state.mode == APP_TUNING || !(gpio_road_bits[0] == 2U && gpio_road_bits[1] == 2U));
+    /* Physical safety checks: zero transient green during boot init, and NEVER both green in AUTO/MANUAL */
+    assert(!forbid_single_green || gpio_road_bits[road] != checked_green_code);
+    assert(app_state.mode == APP_TUNING ||
+           !(gpio_road_bits[0] == checked_green_code && gpio_road_bits[1] == checked_green_code));
 }
 
 static uint8_t dht20_crc8(const uint8_t data[6])
@@ -331,6 +337,63 @@ static void press_long_1s(uint8_t btn_id)
     step_system_ms(40U);   /* release must NOT emit an extra short PRESS */
 }
 
+static void test_boot_from_00_case(const traffic_codes_t codes[2])
+{
+    static const app_services_t services = {
+        bridge_btn, timer_start, timer_cancel, timer_take_expired,
+        bridge_lights, traffic_all_red, timer_remaining_ms
+    };
+    static const bool active_high[4] = {false, false, false, false};
+
+    for (int i = 0; i < 4; ++i) raw_btn_pin[i] = true;
+    /* Simulate hardware reset GPIO state where both traffic modules start at 00 (OFF) */
+    gpio_road_bits[0] = 0U;
+    gpio_road_bits[1] = 0U;
+    light_pin_write_count = 0U;
+    checked_green_code = codes[0].green;
+    app_state = (app_snapshot_t){0};
+    app_timing = (timing_config_t){7U, 5U, 2U};
+
+    SCH_Init();
+    timer_init();
+    assert(button_init(sim_read_btn, NULL, active_high));
+    forbid_single_green = true;
+    assert(traffic_light_init(sim_write_light_pin, NULL, codes));
+    forbid_single_green = false;
+
+    /* Driver must physically write both pins of both roads to RED during init */
+    assert(light_pin_write_count == 4U);
+    assert(gpio_road_bits[0] == codes[0].red && gpio_road_bits[1] == codes[1].red);
+
+    assert(app_control_init(&services));
+    assert(app_get_snapshot().mode == APP_AUTO && app_get_snapshot().phase == PHASE_ALL_RED);
+    assert(gpio_road_bits[0] == codes[0].red && gpio_road_bits[1] == codes[1].red);
+
+    assert(SCH_Add_Task(timer_tick, 1U, 1U) != SCH_NO_TASK_ID);
+    assert(SCH_Add_Task(button_sample, 1U, 1U) != SCH_NO_TASK_ID);
+    assert(SCH_Add_Task(app_control_run, 1U, 1U) != SCH_NO_TASK_ID);
+
+    /* Both roads stay physically RED throughout the 1 s ALL_RED boot guard */
+    step_system_ms(990U);
+    assert(app_get_snapshot().phase == PHASE_ALL_RED);
+    assert(gpio_road_bits[0] == codes[0].red && gpio_road_bits[1] == codes[1].red);
+
+    /* First automatic phase (P0) reliably illuminates Road 1 GREEN and Road 2 RED */
+    step_system_ms(10U);
+    assert(app_get_snapshot().phase == PHASE_P0);
+    assert(gpio_road_bits[0] == codes[0].green && gpio_road_bits[1] == codes[1].red);
+}
+
+static void test_traffic_light_boot_from_off(void)
+{
+    static const traffic_codes_t hw_codes[2] = {{3U, 2U, 1U}, {3U, 2U, 1U}};
+    static const traffic_codes_t alt_codes[2] = {{3U, 1U, 2U}, {3U, 1U, 2U}};
+
+    test_boot_from_00_case(hw_codes);
+    test_boot_from_00_case(alt_codes);
+    puts("PASS [2/3]: Cold-boot init from 00 (OFF) physically drives ALL_RED & enters P0 safely");
+}
+
 static void test_full_system_end_to_end(void)
 {
     static const bool active_high[4] = {false, false, false, false};
@@ -343,8 +406,9 @@ static void test_full_system_end_to_end(void)
 
     sim_now_ms = 0U;
     for (int i = 0; i < 4; ++i) raw_btn_pin[i] = true; /* idle HIGH (GPIO_PULLUP) */
-    gpio_road_bits[0] = 3U;
-    gpio_road_bits[1] = 3U;
+    gpio_road_bits[0] = 0U; /* Start from cold-reset 00 (OFF) */
+    gpio_road_bits[1] = 0U;
+    checked_green_code = codes[0].green;
     pcf_4bit_ready = false;
     pcf_nibble_phase = false;
     memset(pcf_lcd_screen, 0, sizeof pcf_lcd_screen);
@@ -353,11 +417,15 @@ static void test_full_system_end_to_end(void)
     SCH_Init();
     timer_init();
     assert(button_init(sim_read_btn, NULL, active_high));
+    forbid_single_green = true;
     assert(traffic_light_init(sim_write_light_pin, NULL, codes));
+    forbid_single_green = false;
+    assert(gpio_road_bits[0] == 3U && gpio_road_bits[1] == 3U);
     assert(dht20_init(&bus));
     assert(lcd_configure(&bus, LCD_OHSTEM_ADDRESS));
     assert(display_init(bridge_view));
     assert(app_control_init(&services));
+    assert(gpio_road_bits[0] == 3U && gpio_road_bits[1] == 3U);
 
     assert(SCH_Add_Task(timer_tick, 1U, 1U) != SCH_NO_TASK_ID);
     assert(SCH_Add_Task(button_sample, 1U, 1U) != SCH_NO_TASK_ID);
@@ -366,7 +434,10 @@ static void test_full_system_end_to_end(void)
     assert(SCH_Add_Task(display_task, 1U, 20U) != SCH_NO_TASK_ID);
 
     /* 1. Boot ALL_RED 1s -> P0 (G1/R2 5s) -> P1 (Y1/R2 2s) */
-    step_system_ms(1000U);
+    step_system_ms(990U);
+    assert(app_get_snapshot().phase == PHASE_ALL_RED);
+    assert(gpio_road_bits[0] == 3U && gpio_road_bits[1] == 3U);
+    step_system_ms(10U);
     assert(app_get_snapshot().mode == APP_AUTO && app_get_snapshot().phase == PHASE_P0);
     assert(gpio_road_bits[0] == 2U && gpio_road_bits[1] == 3U); /* Road1 GREEN, Road2 RED */
 
@@ -445,12 +516,13 @@ static void test_full_system_end_to_end(void)
     assert(lcd_init());
     assert(lcd_write_line(0U, "GROVE OK"));
 
-    puts("PASS [2/2]: Full System (AUTO/MANUAL/TUNING + Debounce + DHT20 + PCF8574/Grove LCD) verified");
+    puts("PASS [3/3]: Full System (AUTO/MANUAL/TUNING + Debounce + DHT20 + PCF8574/Grove LCD) verified");
 }
 
 int main(void)
 {
     test_scheduler_and_timers();
+    test_traffic_light_boot_from_off();
     test_full_system_end_to_end();
     puts("ALL SYSTEM TESTS PASSED.");
     return 0;
